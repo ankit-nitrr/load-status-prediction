@@ -1,414 +1,252 @@
-# 🌍 AirSense AI: Air Quality Forecasting & Analytics Platform
-
-### *An End-to-End Time Series Forecasting Project --- Delhi NCR AQI Data*
+# 🌫️ AirSense AI — AQI Time Series Forecasting (Delhi NCR)
+### *An End-to-End Time Series Forecasting Project — Python • XGBoost • Time Series Feature Engineering*
 
 ![Python](https://img.shields.io/badge/Python-Data%20Science-3776AB?style=flat-square&logo=python&logoColor=white)
-![Pandas](https://img.shields.io/badge/Pandas-Data%20Wrangling-150458?style=flat-square&logo=pandas&logoColor=white)
-![XGBoost](https://img.shields.io/badge/Model-XGBoost-2E8B57?style=flat-square)
-![Time
-Series](https://img.shields.io/badge/Analysis-Time%20Series-8A2BE2?style=flat-square)
+![XGBoost](https://img.shields.io/badge/Model-XGBoost%20Regressor-2E8B57?style=flat-square)
+![Pandas](https://img.shields.io/badge/Pandas-Time%20Series-150458?style=flat-square&logo=pandas&logoColor=white)
+![Jupyter](https://img.shields.io/badge/Jupyter-Notebook-F37626?style=flat-square&logo=jupyter&logoColor=white)
 ![Status](https://img.shields.io/badge/Project-Complete-brightgreen?style=flat-square)
 
-> A leakage-safe AQI forecasting pipeline built on 65,535 Delhi NCR
-> air-quality observations across 23 monitoring stations and 5 cities
-> --- from data cleaning and temporal EDA to lag/rolling feature
-> engineering, chronological validation, XGBoost forecasting, and a
-> recursive next-24-hour AQI forecast.
+> A time series forecasting pipeline that takes raw, irregularly-sampled Delhi NCR air quality data, engineers leak-free lag/rolling/calendar features, and forecasts the **next 24 hours of AQI** using XGBoost — benchmarked against a seasonal-naive baseline rather than assumed to be "good" in isolation.
 
-------------------------------------------------------------------------
+---
 
 ## 📌 Table of Contents
+- [Problem Statement](#-problem-statement)
+- [Project Architecture](#-project-architecture)
+- [Tech Stack](#-tech-stack)
+- [Dataset](#-dataset)
+- [Project Workflow](#-project-workflow)
+- [Exploratory Data Analysis](#-exploratory-data-analysis)
+- [Feature Engineering](#-feature-engineering)
+- [Modeling & Evaluation](#-modeling--evaluation)
+- [Next 24-Hour Forecast](#-next-24-hour-forecast)
+- [Key Insights](#-key-insights)
+- [Repository Structure](#-repository-structure)
+- [How to Reproduce This Project](#-how-to-reproduce-this-project)
+- [Future Improvements](#-future-improvements)
+- [About Me](#-about-me)
 
--   [Problem Statement](#-problem-statement)
--   [Project Architecture](#-project-architecture)
--   [Tech Stack](#-tech-stack)
--   [Dataset](#-dataset)
--   [Project Workflow](#-project-workflow)
--   [Model Comparison & Performance](#-model-comparison--performance)
--   [24-Hour Forecast](#-24-hour-forecast)
--   [Key EDA & Modeling Insights](#-key-eda--modeling-insights)
--   [Repository Structure](#-repository-structure)
--   [How to Reproduce This Project](#-how-to-reproduce-this-project)
--   [Results & Recommendations](#-results--recommendations)
--   [Future Improvements](#-future-improvements)
--   [About Me](#-about-me)
-
-------------------------------------------------------------------------
+---
 
 ## 🎯 Problem Statement
 
-AQI is strongly influenced by recent pollution levels and recurring
-temporal patterns. A useful forecasting system should therefore answer a
-practical question:
+Delhi NCR consistently records some of the worst air quality in the world, and reactive monitoring isn't enough — residents, authorities, and health systems need to know **what AQI is coming next**, not just what it was yesterday. This project answers:
 
-> **Given historical AQI observations, can we predict the next 24-hour
-> AQI pattern for a monitoring station?**
+1. **Does AQI actually follow a predictable temporal pattern** — by season, month, and time of day — or is it effectively noise?
+2. **Can a model that only knows AQI's own history and calendar position beat a naive "same time yesterday" guess?**
+3. **What will AQI look like over the next 24 hours** for a given monitoring station, given only what's knowable at forecast time?
 
-This project focuses on building a technically correct time-series
-forecasting pipeline that:
+The approach: load and audit the raw station-level data, engineer strictly **leak-free** lag/rolling/calendar features, split the data **chronologically** (never randomly), and compare a seasonal-naive baseline against an **XGBoost regressor** — then use the winning model to recursively forecast the next day.
 
-1.  **Cleans and validates air-quality observations** without
-    fabricating target values.
-2.  **Identifies temporal structure** such as monthly and time-of-day
-    variation.
-3.  **Creates leakage-safe historical features** such as previous
-    observations, previous-day same-slot AQI, and rolling AQI averages.
-4.  **Uses chronological train/test validation** so future observations
-    never enter model training.
-5.  **Compares a seasonal baseline with XGBoost** and evaluates
-    performance using MAE, RMSE, and R².
-6.  **Generates a recursive next-24-hour AQI forecast** using the actual
-    reporting frequency of the selected station.
-
-------------------------------------------------------------------------
+---
 
 ## 🏗 Project Architecture
 
-``` mermaid
+```mermaid
 flowchart LR
-    A[Raw AQI Data<br/>Delhi NCR Stations] -->|Clean & Validate| B[Data Cleaning<br/>Datetime, Duplicates, Invalid Values]
-    B --> C[EDA<br/>Trend, Month, Time-of-Day, PM2.5]
-    C --> D[Feature Engineering<br/>Lag + Seasonal Lag + Rolling Mean]
-    D --> E[Chronological Split<br/>80% Train / 20% Test]
-    E --> F["Model Training<br/>Seasonal Naive · XGBoost"]
-    F --> G[Evaluation<br/>MAE / RMSE / R²]
-    G --> H[Recursive Next-24h Forecast]
-    G --> I[Feature Importance<br/>Driver Analysis]
+    A[Raw AQI Dataset<br/>delhi_ncr_aqi_dataset.xls] -->|Load & Audit| B[Frequency Check<br/>actual reading gaps, not assumed]
+    B -->|Clean| C[Invalid Value Fixes<br/>+ Interpolation on Exogenous Cols Only]
+    C --> D[EDA<br/>Trend, Seasonality, Correlation]
+    C --> E[Single-Station Time Series<br/>ts]
+    E --> F[Lag / Rolling / Calendar<br/>Feature Engineering]
+    F --> G[Chronological<br/>80/20 Split]
+    G --> H[Seasonal-Naive Baseline]
+    G --> I[XGBoost Regressor]
+    H --> J[MAE / RMSE / R² Comparison]
+    I --> J
+    I --> K[Recursive 24-Hour<br/>Forecast]
+    J --> L[Key Insights]
+    K --> L
 ```
 
 **The flow in plain English:**
+`Raw Data → Frequency Audit → Cleaning (target vs. exogenous handled differently) → EDA → Leak-Free Feature Engineering → Chronological Split → Baseline vs. XGBoost → Evaluation → Recursive Forecast → Insights`
 
-`Raw Data → Cleaning → EDA → Time-Series Features → Chronological Split → Baseline & XGBoost → Evaluation → Next-24h Forecast → Insights`
-
-------------------------------------------------------------------------
+---
 
 ## 🛠 Tech Stack
 
-  -----------------------------------------------------------------------
-  Layer                   Tool                    Purpose
-  ----------------------- ----------------------- -----------------------
-  **Data Wrangling**      Pandas, NumPy           Cleaning, datetime
-                                                  handling,
-                                                  interpolation, feature
-                                                  engineering
+| Layer | Tool | Purpose |
+|---|---|---|
+| **Data Handling** | `pandas`, `numpy` | Loading, cleaning, resampling, feature engineering |
+| **Visualization** | `matplotlib`, `seaborn` | Trend plots, seasonality breakdowns, actual-vs-predicted charts |
+| **Modeling** | `xgboost` (`XGBRegressor`) | Gradient-boosted regression for AQI forecasting |
+| **Evaluation** | `scikit-learn` (`metrics`) | MAE, RMSE, R² scoring |
+| **Environment** | Jupyter Notebook | Exploration, iteration, and narrative documentation |
 
-  **Visualization**       Matplotlib, Seaborn     Temporal EDA and
-                                                  model-result
-                                                  visualization
-
-  **Machine Learning**    XGBoost                 AQI regression
-                                                  forecasting
-
-  **Evaluation**          Scikit-Learn            MAE, RMSE and R²
-                                                  metrics
-
-  **Environment**         Jupyter Notebook        End-to-end analysis and
-                                                  forecasting workflow
-  -----------------------------------------------------------------------
-
-------------------------------------------------------------------------
+---
 
 ## 🗂 Dataset
 
-  -----------------------------------------------------------------------
-  Property                                  Value
-  ----------------------------------------- -----------------------------
-  **Source**                                Delhi NCR Air Quality
-                                            Monitoring Stations
+The raw dataset (`delhi_ncr_aqi_dataset.xls`) contains **65,535 station-level readings** across **23 stations** in **5 cities**, spanning **Jan 2020 → Dec 2021**.
 
-  **Rows**                                  65,535 observations
+| Attribute | Detail |
+|---|---|
+| **Rows** | 65,535 |
+| **Stations** | 23 |
+| **Cities** | 5 |
+| **Time Coverage** | 2020-01-01 → 2021-12-13 |
+| **Actual Sampling Frequency** | ~6 hours (4 readings/day) — **verified from the data, not assumed hourly** |
 
-  **Stations**                              23
+**Key attribute groups:**
+- 🕒 **Time:** `datetime`, `hour`, `month`, `station`, `city`
+- 🌫️ **Pollutants:** `pm25`, `pm10`, `no2`, `so2`, `co`, `o3`
+- 🌤️ **Weather:** `temperature`, `humidity`, `wind_speed`, `visibility`
+- 🎯 **Target:** `aqi`
 
-  **Cities**                                5
-
-  **Time Span**                             2020-01-01 06:00:00 →
-                                            2021-12-13 23:00:00
-
-  **Forecasting Station**                   Anand Vihar, Delhi
-
-  **Forecasting Observations**              2,852 readings before feature
-                                            warm-up
-
-  **Target Variable**                       `aqi` (Air Quality Index)
-
-  **Actual Sampling Frequency**             Approximately 4 readings/day
-                                            (median gap = 6 hours)
-  -----------------------------------------------------------------------
-
-### Key attribute groups:
-
--   🧪 **Pollutants:** PM2.5, PM10, NO₂, SO₂, CO, O₃
--   🌦 **Weather:** Temperature, Humidity, Wind Speed, Visibility
--   🕒 **Temporal:** Datetime, hour, month, day of week, weekend flag
--   📍 **Spatial:** City, Station
-
-> **Important:** The dataset is **not hourly** at the selected
-> forecasting station. It contains approximately four reading slots per
-> day. Therefore, the project defines the "next 24 hours" as the next
-> four actual observation slots rather than inventing hourly
-> observations.
-
-------------------------------------------------------------------------
+---
 
 ## 🔄 Project Workflow
 
-### 1️⃣ Data Cleaning
-
--   Parsed `datetime` and sorted observations by **station and time**.
--   Removed duplicate station-timestamp records.
--   Converted negative pollutant readings into missing values.
--   Clipped AQI to the valid **0--500** range.
--   Applied linear interpolation to missing pollutant/weather values
-    within each station.
--   **Did not interpolate the AQI target**; rows with missing AQI or
-    required predictor values were removed so future values could not be
-    used to fabricate labels.
--   Selected **Anand Vihar, Delhi** as the forecasting station because
-    it provides the largest consistent station-level time series in the
-    dataset.
+### 1️⃣ Data Loading, Auditing & Cleaning
+- Loaded the raw Excel file and converted `datetime` to a proper timestamp, sorting and de-duplicating on `(station, datetime)`.
+- **Measured the actual gap between consecutive readings** for the busiest station instead of assuming an hourly cadence — this surfaced a true frequency of **~6 hours (4 readings/day)**, which later drives the seasonal-lag and forecast-horizon logic instead of a hardcoded "24."
+- Invalid negative pollutant values were set to `NaN`; AQI itself was clipped to a valid `[0, 500]` range.
+- **Target vs. exogenous columns were treated differently on purpose:** pollutant/weather columns were linearly interpolated *per station* to fill small gaps, but rows with a missing **AQI target were dropped outright** — no interpolated or future value is ever used to fabricate a label.
+- Selected a single, high-volume station (**Anand Vihar, Delhi** — 2,852 readings) to build a continuous forecasting series, while the EDA above still draws on the full multi-station dataset.
 
 ### 2️⃣ Exploratory Data Analysis
+- Confirmed AQI has real temporal structure — not noise — before committing to a lag/rolling feature strategy.
+- Checked the AQI trend over time, monthly seasonality, time-of-day pattern (using the station's *actual* reading slots), and the PM2.5–AQI relationship.
 
--   Examined the overall AQI trend over time.
--   Compared average AQI across months.
--   Analyzed AQI across the station's actual daily reading slots.
--   Examined the relationship between PM2.5 and AQI.
--   Found **November** to be the worst month in the analyzed data.
--   Measured a **0.79 correlation between PM2.5 and AQI**.
-
-### 3️⃣ Time-Series Feature Engineering
-
-Instead of using future pollutant/weather values---which would not be
-known at forecast time---the final forecasting model uses only
-historical AQI and calendar information.
-
-Features: - `hour` - `day_of_week_num` - `month` - `is_weekend` -
-`aqi_lag_1` --- previous observation - `aqi_lag_seasonal` ---
-previous-day, same reading slot - `aqi_rolling_mean` --- recent AQI
-average
-
-All lag/rolling features use historical values only. The rolling mean is
-calculated after shifting the AQI series to prevent target leakage.
+### 3️⃣ Leak-Free Feature Engineering
+- Built `aqi_lag_1` (previous reading), `aqi_lag_seasonal` (same time-slot, previous day), and `aqi_rolling_mean` (trailing rolling average) — **all shifted** so no future value ever leaks into a training row.
+- Added calendar features: `hour`, `day_of_week_num`, `month`, `is_weekend`.
+- Deliberately **excluded PM2.5 and weather** from the feature set, since their future values are just as unknown as AQI's at forecast time — using them would make the model unusable in a real forecasting scenario.
+- Dropped the small number of "warm-up" rows that lag/rolling windows can't fill.
 
 ### 4️⃣ Chronological Train/Test Split
+- Split **80/20 by time order**, not randomly — a random split would let the model "see" future readings during training, silently inflating performance.
 
--   Used an **80/20 chronological split** instead of a random split.
--   **Training:** 2,278 observations
--   **Testing:** 570 observations
--   Training period: `2020-01-02 06:00:00 → 2021-07-24 12:00:00`
--   Test period: `2021-07-24 18:00:00 → 2021-12-13 23:00:00`
+### 5️⃣ Modeling & Evaluation
+- **Seasonal Naive baseline:** predicts `AQI[t] = AQI[t − seasonal_lag]` — "same time slot yesterday," using the station's *real* reporting frequency as the seasonal period, not a generic 24-hour assumption.
+- **XGBoost Regressor:** sensible default hyperparameters, no tuning — evaluated on the same held-out chronological test set.
+- Compared both on **MAE, RMSE, and R²**.
 
-This ensures the model learns from the past and is evaluated on later
-observations.
+### 6️⃣ Recursive 24-Hour Forecast
+- Forecasted forward step-by-step: predict the next reading, feed it back into the lag features, repeat for the station's actual daily reading count (= the next 24 hours).
+- Calendar features are recalculated for each real future timestamp rather than held fixed, and each prediction is clipped to the valid `[0, 500]` AQI range.
 
-### 5️⃣ Model Building & Evaluation
+---
 
-Two approaches were compared:
+## 📊 Exploratory Data Analysis
 
--   **Seasonal Naive baseline:** predicts the same reading slot as the
-    previous day.
--   **XGBoost Regressor:** learns nonlinear relationships between
-    calendar features and historical AQI features.
+Four diagnostic views were used to justify the modeling approach:
+1. **AQI trend over time** — full time series across all stations.
+2. **AQI by month** — checks for seasonal (e.g. winter pollution spike) patterns.
+3. **AQI by reading time-of-day** — uses the station's *actual* reporting hours, not assumed 24-hour granularity.
+4. **PM2.5 vs. AQI scatter** — tests the strength of the pollutant–AQI relationship.
 
-XGBoost was trained with: - `n_estimators = 200` - `max_depth = 5` -
-`learning_rate = 0.05` - `random_state = 42`
+**Result:** November was the worst month, and PM2.5 correlated strongly with AQI (**r = 0.79**) — the strongest relationship found in EDA, confirming AQI is temporally structured and pollutant-driven rather than random.
 
-No hyperparameter tuning was performed in the final notebook.
+---
 
-### 6️⃣ Forecasting
+## 🧮 Feature Engineering
 
--   Used the trained XGBoost model for recursive forecasting.
--   Predicted the next reading and fed that prediction back into the
-    historical AQI features.
--   Repeated the process for the station's four actual reading slots,
-    representing the next 24-hour period.
--   Calendar features were recalculated for every real future timestamp.
+| Feature | Description |
+|---|---|
+| `hour` | Reading hour (calendar) |
+| `day_of_week_num` | Day of week (0–6) |
+| `month` | Calendar month |
+| `is_weekend` | Binary weekend flag |
+| `aqi_lag_1` | AQI at the previous reading |
+| `aqi_lag_seasonal` | AQI at the same time slot, one day prior |
+| `aqi_rolling_mean` | Trailing rolling average of AQI (shifted to avoid leakage) |
 
-------------------------------------------------------------------------
+**Final dataset:** 2,848 rows (4 warm-up rows dropped) for the Anand Vihar station.
 
-## 🤖 Model Comparison & Performance
+---
 
-  Model            Type                           MAE        RMSE           R²
-  ---------------- ---------------------- ----------- ----------- ------------
-  **XGBoost**      ML Regression            **19.03**   **28.74**   **0.9783**
-  Seasonal Naive   Time-Series Baseline         24.18       42.63       0.9523
+## 🤖 Modeling & Evaluation
 
-### Model selection
+**Algorithms compared:** Seasonal Naive (baseline) vs. XGBoost Regressor (`n_estimators=200`, `max_depth=5`, `learning_rate=0.05`)
+**Target Variable:** `aqi`
+**Train/Test Split:** 80/20, **chronological** (Train: 2020-01-02 → 2021-07-24 · Test: 2021-07-24 → 2021-12-13)
 
-XGBoost was the better-performing model on the test set.
+### Model Performance
 
-It reduced MAE from **24.18 to 19.03**, an improvement of approximately
-**21.3%** over the Seasonal Naive baseline.
+| Model | MAE | RMSE | R² |
+|---|---|---|---|
+| **XGBoost** | **19.03** | **28.74** | **0.9783** |
+| Seasonal Naive | 24.18 | 42.63 | 0.9523 |
 
-The key point is not simply that XGBoost produced a high R². The model
-also **beat a time-series-specific baseline**, showing that the
-engineered historical features added predictive value.
+**XGBoost beat the seasonal-naive baseline by 21.3% on MAE (19.03 vs. 24.18)** — a meaningful, verified lift over "just guess yesterday's value," not just a marginal statistical edge.
 
-------------------------------------------------------------------------
+---
 
-## 🔮 24-Hour Forecast
+## 🔮 Next 24-Hour Forecast
 
-The final model generates a recursive forecast using the actual sampling
-frequency of Anand Vihar station.
+Using recursive forecasting (predict → feed back into lag features → repeat), the model projected the next **4 readings** (= 24 hours at this station's actual frequency) for Anand Vihar, Delhi:
 
-The final notebook produced the following next-24-hour forecast:
+| Datetime | Predicted AQI |
+|---|---|
+| 2021-12-14 06:00 | 498.8 |
+| 2021-12-14 12:00 | 493.6 |
+| 2021-12-14 18:00 | 500.0 |
+| 2021-12-14 23:00 | 500.0 |
 
-  Future Timestamp          Predicted AQI
-  ----------------------- ---------------
-  `2021-12-14 06:00:00`             498.8
-  `2021-12-14 12:00:00`             493.6
-  `2021-12-14 18:00:00`             500.0
-  `2021-12-14 23:00:00`             500.0
+The forecast pins near the top of the valid AQI range (**500 = clipped ceiling**) for this specific late-2021 window at this station — consistent with the severe winter pollution pattern already surfaced in EDA.
 
-The predictions are clipped to the AQI range of **0--500**.
+---
 
-### Recursive forecasting logic
+## 🔍 Key Insights
 
-``` text
-Historical AQI
-      ↓
-Predict next reading
-      ↓
-Feed prediction back into lag features
-      ↓
-Predict next reading
-      ↓
-Repeat for all 4 reading slots
-```
+- 📅 **AQI has clear temporal structure:** it varies by month (winter highest) and across the station's 4 daily reading slots — not random noise.
+- 🌫️ **PM2.5 is strongly correlated with AQI (r = 0.79)** — the strongest relationship found in EDA.
+- 🏆 **`aqi_lag_seasonal` is XGBoost's most important feature** — historical AQI drives the forecast more than calendar position alone.
+- 📈 **XGBoost beat the seasonal-naive baseline by 21.3% on MAE** (19.03 vs. 24.18), justifying the extra modeling complexity over a simple rule-based guess.
 
-The main trade-off is that recursive forecasting can accumulate errors
-because later predictions depend partly on earlier predictions.
-
-------------------------------------------------------------------------
-
-## 🔍 Key EDA & Modeling Insights
-
--   🕒 **Temporal structure:** AQI varies meaningfully across months and
-    across the station's daily reading slots, so it is not random noise.
--   ❄️ **November spike:** November was the worst month in the analyzed
-    dataset.
--   🧪 **PM2.5 relationship:** PM2.5 showed a strong positive
-    correlation with AQI (**r = 0.79**).
--   🧠 **Historical AQI matters:** `aqi_lag_seasonal` was the most
-    important feature in the XGBoost model, showing that previous-day
-    same-slot AQI is highly informative for forecasting.
--   📉 **Model improvement:** XGBoost improved MAE by **21.3%** compared
-    with the Seasonal Naive baseline.
--   ⚠️ **Forecast level:** The final forecast reached the upper AQI
-    boundary of 500, indicating an extremely high predicted pollution
-    period at the end of the available series.
-
-------------------------------------------------------------------------
+---
 
 ## 📁 Repository Structure
 
-``` text
+```
 AirSense-AI-AQI-Forecasting/
 │
-├── README.md                                      # Project documentation
-├── requirements.txt                               # Python dependencies
-├── delhi_ncr_aqi_dataset.xls                      # Raw AQI dataset
+├── README.md                                   # You are here
+├── delhi_ncr_aqi_dataset.xls                   # Raw source data (65,535 station-level readings)
 │
 └── notebook/
-    └── AirSense_AI_Simplified.ipynb               # Final end-to-end notebook
-                                                     # cleaning → EDA → features →
-                                                     # modeling → evaluation → forecast
+    └── AirSense_AI_AQI_Forecasting.ipynb       # Cleaning, EDA, feature engineering, modeling, forecast, insights
 ```
 
-------------------------------------------------------------------------
+> 💡 The `notebook/` folder above is a suggested structure — organizing your repo this way before pushing to GitHub instantly makes it look more professional and easier to navigate.
+
+---
 
 ## ⚙️ How to Reproduce This Project
 
-### Option 1: Google Colab (Recommended)
+1. **Install dependencies**
+   ```bash
+   pip install pandas numpy matplotlib seaborn scikit-learn xgboost openpyxl xlrd
+   ```
+2. **Update the data path**
+   - The notebook loads the dataset from a local path (`delhi_ncr_aqi_dataset.xls`). Update this to point to your own copy of the file.
+3. **Run the notebook**
+   ```bash
+   jupyter notebook AirSense_AI_AQI_Forecasting.ipynb
+   ```
+   - Run all cells top to bottom: data loading & cleaning → EDA → feature engineering → chronological split → baseline vs. XGBoost → evaluation → recursive 24-hour forecast → insights.
+4. **Swap the station (optional)**
+   - The pipeline currently forecasts for the station with the most readings (`sample_station`). Change this to any other `station` value in the dataset to forecast a different location.
 
-1.  Upload `AirSense_AI_Simplified.ipynb` to Google Colab.
-2.  Upload `delhi_ncr_aqi_dataset.xls` when prompted.
-3.  Run all cells sequentially (`Runtime → Run all`).
-
-### Option 2: Local (Jupyter / VS Code)
-
-``` bash
-pip install pandas numpy matplotlib seaborn scikit-learn xgboost xlrd
-jupyter notebook AirSense_AI_Simplified.ipynb
-```
-
-Run the notebook from top to bottom. The forecasting and evaluation
-sections depend on the cleaned DataFrame, selected station series,
-engineered features, and trained XGBoost model created earlier in the
-notebook.
-
-------------------------------------------------------------------------
-
-## ✅ Results & Recommendations
-
-  -----------------------------------------------------------------------
-  Finding                             Recommended Action
-  ----------------------------------- -----------------------------------
-  AQI has clear temporal structure    Use historical AQI and seasonal lag
-                                      features in future forecasting
-                                      models
-
-  Previous-day same-slot AQI is       Prioritize seasonal lag features
-  highly predictive                   when building station-level AQI
-                                      forecasts
-
-  PM2.5 has a strong relationship     Include pollutant information in
-  with AQI                            EDA and consider known/forecast
-                                      pollutant values in future
-                                      forecasting systems
-
-  XGBoost outperformed the Seasonal   Use XGBoost as the current
-  Naive baseline                      forecasting model while retaining
-                                      Seasonal Naive as a benchmark
-
-  Recursive forecasting can           Evaluate direct multi-step
-  accumulate error                    forecasting if longer-horizon
-                                      accuracy becomes important
-
-  Dataset is sampled approximately 4  Preserve the actual observation
-  times per day                       frequency rather than assuming or
-                                      fabricating hourly data
-  -----------------------------------------------------------------------
-
-------------------------------------------------------------------------
+---
 
 ## 🚀 Future Improvements
 
--   Add **known future weather forecasts** as exogenous variables
-    instead of relying only on historical AQI.
--   Add **event features** such as Diwali and crop-stubble-burning
-    periods.
--   Implement **direct multi-step forecasting** to reduce recursive
-    error compounding.
--   Use **SHAP values** for more detailed feature-level explanations.
--   Compare XGBoost with **Random Forest or statistical forecasting
-    models** as additional benchmarks if the project scope requires
-    them.
--   Build a real-time **Streamlit / FastAPI** forecasting interface.
--   Add station-level forecasting for multiple NCR monitoring locations
-    instead of training the final forecasting model on only Anand Vihar.
+- Extend from single-station to a **multi-station / multi-city model**, using station and city as categorical features rather than filtering down to one location.
+- Add **prediction intervals** (e.g. via quantile regression or conformal prediction) instead of point forecasts, since AQI extremes carry real health-decision consequences.
+- Hyperparameter-tune the XGBoost model (currently using sensible defaults, no tuning) via time-series-aware cross-validation.
+- Incorporate weather **forecast** data (not just historical) as an exogenous input, since real weather forecasts — unlike future AQI — are actually available at prediction time.
+- Deploy the model as a lightweight API/dashboard for real-time next-24-hour AQI forecasting.
 
-------------------------------------------------------------------------
+---
 
 ## 👤 About Me
 
-This project was built as an end-to-end **Data Analyst / Time Series
-Forecasting portfolio project**, covering the complete workflow:
+This project was built end-to-end as a **Data Science / Time Series Forecasting portfolio project**, covering the full pipeline: **data auditing → leak-free feature engineering → chronological validation → baseline benchmarking → recursive forecasting → insight narrative** — with explicit care taken to avoid the two most common time-series mistakes: random train/test splitting and feature leakage from future values.
 
-**Data Cleaning → EDA → Leakage-Safe Feature Engineering → Chronological
-Validation → Baseline Comparison → XGBoost Modeling → Evaluation →
-Recursive Forecasting → Business Insights**
+📧 **Feel free to connect with me for feedback, questions, or opportunities!**
 
-The project specifically focuses on practical time-series concepts such
-as **lag features, seasonal lag, rolling statistics, chronological
-train/test splitting, data leakage prevention, baseline comparison, and
-recursive multi-step forecasting**.
-
-📧 **Feel free to connect with me for feedback, questions, or
-opportunities!**
-
-------------------------------------------------------------------------
-
-⭐ If you found this project useful or interesting, consider giving it a
-star on GitHub!
+⭐ If you found this project useful or interesting, consider giving it a star on GitHub!
